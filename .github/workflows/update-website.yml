@@ -1,0 +1,44 @@
+name: Update website
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+concurrency:
+  group: update-website
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    # The site never offers a prerelease, so there would be nothing to wait for.
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Rebuild the site
+        env:
+          HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "The secret VERCEL_DEPLOY_HOOK is missing." >&2
+            exit 1
+          fi
+          curl --fail --silent --show-error --output /dev/null --request POST "$HOOK"
+      - name: Wait until the live site offers this version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          SITE: https://frameshift-inky.vercel.app
+        run: |
+          live=""
+          for _ in $(seq 40); do
+            live="$(curl --fail --silent --show-error --max-time 10 "$SITE/release.json" | jq -r .version || true)"
+            if [ "v$live" = "$TAG" ]; then
+              echo "The site offers $TAG."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "The site offers \"$live\", not $TAG. See the build log in Vercel." >&2
+          exit 1
